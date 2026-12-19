@@ -275,6 +275,7 @@ fn grok_build_core_toolset_with(
         (&search_tool::SearchTool).into(),
         (&use_tool::UseTool).into(),
         (&grok_build::UpdateGoalTool).into(),
+        (&grok_build::TwinsVaultTool).into(),
     ];
     if include_workflow {
         tools.push((&grok_build::WorkflowTool).into());
