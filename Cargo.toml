@@ -76,6 +76,7 @@ members = [
     "crates/codegen/xai-grok-telemetry",
     "crates/codegen/xai-grok-test-support",
     "crates/codegen/xai-grok-tools",
+    "crates/codegen/xai-grok-twins-vault",
     "crates/codegen/xai-grok-tools-api",
     "crates/codegen/xai-grok-update",
     "crates/codegen/xai-grok-version",

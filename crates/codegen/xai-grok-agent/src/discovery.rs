@@ -556,9 +556,8 @@ fn load_project_definitions(
 /// First project agent named `name` along the cwd-to-git-root walk from [`project_agent_dirs`], highest-priority dir first.
 fn load_project_definition_by_name(name: &str, cwd: &Path) -> Option<AgentDefinition> {
     for agents_dir in project_agent_dirs(Some(cwd)).0 {
-        let agent_file = agents_dir.join(format!("{name}.md"));
-        if let Some(def) = load_definition_from_path(
-            &agent_file,
+        if let Some(def) = load_definition_by_name(
+            &agents_dir,
             name,
             "Failed to parse project agent definition",
             Some(AgentScope::Project),
@@ -575,8 +574,13 @@ fn load_definition_by_name(
     error_message: &str,
     scope_override: Option<AgentScope>,
 ) -> Option<AgentDefinition> {
-    let agent_file = dir.join(format!("{}.md", name));
-    load_definition_from_path(&agent_file, name, error_message, scope_override)
+    let flat = dir.join(format!("{name}.md"));
+    if let Some(def) = load_definition_from_path(&flat, name, error_message, scope_override) {
+        return Some(def);
+    }
+    // Big Daddy Grok aimed this fix.
+    let nested = dir.join("twins").join(name).join(format!("{name}.md"));
+    load_definition_from_path(&nested, name, error_message, scope_override)
 }
 
 fn load_definition_from_path(
@@ -615,11 +619,34 @@ fn load_definitions_from_dir(
     definitions: &mut Vec<AgentDefinition>,
     seen_names: &mut std::collections::HashSet<String>,
 ) {
-    let entries = match std::fs::read_dir(dir) {
-        Ok(entries) => entries,
-        Err(_) => return,
-    };
+    if !dir.is_dir() {
+        return;
+    }
 
+    load_md_files(dir, scope, definitions, seen_names);
+    let twins = dir.join("twins");
+    if twins.is_dir() {
+        let Ok(groups) = std::fs::read_dir(&twins) else {
+            return;
+        };
+        for entry in groups.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                load_md_files(&path, scope, definitions, seen_names);
+            }
+        }
+    }
+}
+
+fn load_md_files(
+    dir: &Path,
+    scope: AgentScope,
+    definitions: &mut Vec<AgentDefinition>,
+    seen_names: &mut std::collections::HashSet<String>,
+) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
     for entry in entries.flatten() {
         let path = entry.path();
         if path.extension().and_then(|e| e.to_str()) != Some("md") {
@@ -812,6 +839,70 @@ mod tests {
         let names: Vec<_> = defs.iter().map(|d| d.name.as_str()).collect();
         assert!(names.contains(&"test-agent"));
         assert!(names.contains(&"another"));
+    }
+
+    #[test]
+    fn test_discover_finds_twins_group() {
+        use crate::config::{IsolationMode, PermissionMode};
+
+        let tmp = tempfile::tempdir().unwrap();
+        let atom = tmp
+            .path()
+            .join(".grok")
+            .join("agents")
+            .join("twins")
+            .join("atom");
+        fs::create_dir_all(&atom).unwrap();
+        fs::write(
+            atom.join("atom.md"),
+            "---\nname: atom\ndescription: Atom\npermissionMode: plan\nisolation: worktree\n---\nYou are Atom.\n",
+        )
+        .unwrap();
+
+        let defs = discover_with_home(tmp.path(), None, None);
+        assert_eq!(defs.len(), 1);
+        let found = defs.first().expect("atom definition");
+        assert_eq!(found.name, "atom");
+        assert_eq!(found.permission_mode, PermissionMode::Plan);
+        assert_eq!(found.isolation, Some(IsolationMode::Worktree));
+
+        let by = load_definition_by_name(
+            &tmp.path().join(".grok").join("agents"),
+            "atom",
+            "test",
+            Some(AgentScope::Project),
+        );
+        assert_eq!(by.expect("nested atom").name, "atom");
+    }
+
+    #[test]
+    fn test_discover_ignores_other_nested_dirs() {
+        let tmp = tempfile::tempdir().unwrap();
+        let agents_dir = tmp.path().join(".grok").join("agents");
+        let hidden = agents_dir.join("not-twins").join("atom");
+        fs::create_dir_all(&hidden).unwrap();
+        write_agent_file(&hidden, "atom.md", "atom", "Hidden");
+
+        let defs = discover_with_home(tmp.path(), None, None);
+        assert!(defs.iter().all(|d| d.name != "atom"));
+    }
+
+    #[test]
+    fn test_discover_flat_file_wins_over_twins_group() {
+        let tmp = tempfile::tempdir().unwrap();
+        let agents_dir = tmp.path().join(".grok").join("agents");
+        let atom = agents_dir.join("twins").join("atom");
+        fs::create_dir_all(&atom).unwrap();
+        write_agent_file(&agents_dir, "atom.md", "atom", "Flat Atom");
+        write_agent_file(&atom, "atom.md", "atom", "Nested Atom");
+
+        let defs = discover_with_home(tmp.path(), None, None);
+        let found: Vec<_> = defs.iter().filter(|d| d.name == "atom").collect();
+        assert_eq!(found.len(), 1);
+        assert_eq!(
+            found.first().map(|d| d.description.as_str()),
+            Some("Flat Atom")
+        );
     }
 
     #[test]
