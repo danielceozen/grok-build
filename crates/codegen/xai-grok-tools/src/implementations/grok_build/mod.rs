@@ -35,6 +35,7 @@ pub(crate) mod storage;
 pub mod task;
 pub mod task_output;
 pub mod todo;
+pub mod twins_vault;
 pub mod update_goal;
 pub mod video_gen;
 pub mod web_fetch;
@@ -71,6 +72,7 @@ pub use send_subagent_message::{
 pub use task::{TaskTool, is_task_tool_id};
 pub use task_output::{GetTerminalCommandOutputTool, TaskOutputTool, WaitTasksTool};
 pub use todo::TodoWriteTool;
+pub use twins_vault::TwinsVaultTool;
 pub use update_goal::{UPDATE_GOAL_TOOL_NAME, UpdateGoalTool};
 pub use video_gen::{
     IMAGE_TO_VIDEO_TOOL_NAME, IMAGINE_VIDEO_COMMAND_NAME, ImageToVideoTool,
